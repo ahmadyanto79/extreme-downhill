@@ -12,7 +12,8 @@ Game balapan sepeda gunung 3D ekstrem menuruni jalur berbahaya dengan visual 3D 
   6. **Volcano Ridge** — Jalur obsidian & retakan lava panas menyala yang harus dilompati.
   7. **Bamboo Waterfall Valley** — Hutan bambu, jembatan kayu sungai, & batu lumut licin.
   8. **Redwood Bike Park** — Sirkuit kejuaraan dengan papan North-Shore & gerbang slalom.
-- **Lawan Balap AI (Rivals)**: Bersaing melawan 3 pembalap AI (**Bima**, **Kael**, **Vira**) dengan indikator posisi balap (`#1/4`) dan papan peringkat finish.
+- **16 Pembalap Sekaligus & Gerbang Start Downhill**: Bersaing melawan **15 pembalap rival AI** di atas platform start kayu lengkap dengan palang mekanis & lampu start *Merah–Kuning–Hijau*, indikator posisi `#1/16`, dan papan peringkat finish.
+- **Karakter Realistis & Animasi Alam**: Semua pembalap memiliki wajah detail (mata ber-iris, alis, hidung, bibir/mulut, dan telinga), pepohonan & rumput bergoyang ditiup angin, serta permukaan tanah bertekstur FBM & *bump map* realistis.
 - **3 Sepeda Downhill**: **Downhill Pro**, **Enduro Beast**, dan **Extreme Rider** dengan model 3D serta statistik Kecepatan, Handling, Stabilitas, dan Suspensi berbeda.
 - **Karakter & Gear Pro Downhill**: Pilihan karakter pria/wanita, nomor punggung balap, warna kulit, gaya rambut, *Downhill Racing Suit* / *Jersey MTB*, *Tas Hydropack*, *Neck Brace*, sarung tangan, sepatu flat MTB, dan 3 jenis helm + warna lensa goggle.
 - **8 Trik Gaya Udara & Fisika Realistis**: *Tailwhip*, *No-Hander*, *Barspin*, *Tabletop*, *One-Hander Nac*, *360 Spin*, *Superman*, dan *Backflip*, ditambah *Wheelie*, suspensi bergerak, dan partikel permukaan.

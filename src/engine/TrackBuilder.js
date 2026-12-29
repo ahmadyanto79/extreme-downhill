@@ -1,5 +1,10 @@
 import * as THREE from 'three';
-import { getSurfaceMaterials, getSurfaceTexture, createBannerTexture } from './Textures.js';
+import {
+  getSurfaceMaterials,
+  getSurfaceTexture,
+  createBannerTexture,
+  applyWindSway
+} from './Textures.js';
 
 export function getOuterSlopeOffset(trackId, s, u, halfWidth) {
   const absU = Math.abs(u);
@@ -29,7 +34,6 @@ export function getOuterSlopeOffset(trackId, s, u, halfWidth) {
     if (sideSign !== valleySide) return Math.min(22, dist * 0.52 + Math.sin(s * 0.08) * 1.0);
     return -Math.min(18, Math.max(0, dist - 2.0) * 0.45);
   }
-  // green_mountain & redwood_park
   if (sideSign !== valleySide) return Math.min(18, dist * 0.42 + Math.sin(s * 0.06) * 1.1);
   return -Math.min(16, Math.max(0, dist - 2.5) * 0.36);
 }
@@ -42,6 +46,8 @@ export class TrackScene {
     this.group = new THREE.Group();
     this.checkpointGroups = [];
     this.skyDome = null;
+    this.startGatePivot = null;
+    this.startLights = [];
 
     this.build();
   }
@@ -114,6 +120,7 @@ export class TrackScene {
     this._buildRampsBridgesAndMarkers();
     this._buildObstacles();
     this._buildScenery();
+    this._buildStartGateHouse();
     this._buildGatesAndCheckpoints();
     this._buildDistantMountains();
   }
@@ -140,7 +147,6 @@ export class TrackScene {
     );
     this.skyDome.add(sphere);
 
-    // 3D Sun / atmospheric glow disc in sky
     const sp = t.sunPos || [0.3, 0.45, -0.84];
     const sunDisc = new THREE.Mesh(
       new THREE.CircleGeometry(36, 24),
@@ -212,9 +218,9 @@ export class TrackScene {
     const primaryMat = new THREE.MeshStandardMaterial({
       map: primaryMaps.map,
       bumpMap: primaryMaps.bumpMap,
-      bumpScale: 0.045,
-      roughness: cfg.surfacePrimary === 'snow' ? 0.5 : 0.85,
-      metalness: 0.04
+      bumpScale: 0.065,
+      roughness: cfg.surfacePrimary === 'snow' ? 0.52 : 0.88,
+      metalness: 0.03
     });
     buildRibbonSegment(0, samples.length - 1, primaryMat, 1.0, 0, true);
 
@@ -224,7 +230,7 @@ export class TrackScene {
       const iceMat = new THREE.MeshStandardMaterial({
         map: iceMaps.map,
         bumpMap: iceMaps.bumpMap,
-        bumpScale: 0.02,
+        bumpScale: 0.025,
         roughness: 0.14,
         metalness: 0.25
       });
@@ -240,7 +246,7 @@ export class TrackScene {
       const mudMat = new THREE.MeshStandardMaterial({
         map: mudMaps.map,
         bumpMap: mudMaps.bumpMap,
-        bumpScale: 0.04,
+        bumpScale: 0.055,
         roughness: 0.34,
         metalness: 0.12
       });
@@ -255,7 +261,7 @@ export class TrackScene {
     const woodMat = new THREE.MeshStandardMaterial({
       map: woodMaps.map,
       bumpMap: woodMaps.bumpMap,
-      bumpScale: 0.05,
+      bumpScale: 0.055,
       roughness: 0.72
     });
     for (const r of this.data.ramps) {
@@ -264,7 +270,6 @@ export class TrackScene {
       buildRibbonSegment(i0, i1, woodMat, 0.85, 0.035);
     }
 
-    // Wooden North-Shore / Suspension Bridges
     if (this.data.bridgeZones && this.data.bridgeZones.length > 0) {
       for (const br of this.data.bridgeZones) {
         const i0 = Math.max(0, Math.floor(br.start / ds));
@@ -273,17 +278,32 @@ export class TrackScene {
       }
     }
 
-    // Outer Canyon / Mountain Slopes
+    // Realistic Multi-Textured & Bump-Mapped Mountain Slopes (no flat untextured triangles!)
+    const terrainMaps = getSurfaceMaterials(
+      cfg.surfacePrimary === 'dirt' || cfg.surfacePrimary === 'mud' ? 'rock' : cfg.surfacePrimary,
+      1,
+      1
+    );
+    const terrainMat = new THREE.MeshStandardMaterial({
+      map: terrainMaps.map,
+      bumpMap: terrainMaps.bumpMap,
+      bumpScale: 0.12,
+      vertexColors: true,
+      roughness: 0.92,
+      metalness: 0.02
+    });
+
     const buildTerrainSide = (sideSign) => {
       const offsets = [0.0, 1.4, 4.5, 11.0, 22.0, 42.0];
       const positions = [];
+      const uvs = [];
       const colors = [];
       const indices = [];
 
-      const cRoadEdge = new THREE.Color(theme.roadColor);
+      const cRoadEdge = new THREE.Color(theme.shoulderColor).lerp(new THREE.Color(0xffffff), 0.12);
       const cShoulder = new THREE.Color(theme.shoulderColor);
       const cCliff = new THREE.Color(theme.cliffColor);
-      const cEdge = new THREE.Color(theme.cliffColor).multiplyScalar(0.75);
+      const cEdge = new THREE.Color(theme.cliffColor).multiplyScalar(0.82);
 
       for (let i = 0; i < samples.length; i++) {
         const samp = samples[i];
@@ -294,12 +314,16 @@ export class TrackScene {
           const u = sideSign * (samp.halfWidth + extra - 0.18);
           const wx = samp.x + samp.rx * u;
           const wz = samp.z + samp.rz * u;
-          const bankY = samp.isGap || samp.isBridge ? 0 : samp.bank * Math.sign(u) * Math.min(samp.halfWidth, Math.abs(u));
+          const bankY =
+            samp.isGap || samp.isBridge
+              ? 0
+              : samp.bank * Math.sign(u) * Math.min(samp.halfWidth, Math.abs(u));
           const outerY = getOuterSlopeOffset(cfg.id, samp.s, u, samp.halfWidth);
           const noise = k >= 2 ? Math.max(0, Math.sin(samp.s * 0.19 + k * 1.7 + sideSign)) * (k * 0.25) : 0;
           const wy = baseY + bankY + outerY + noise - (k === 0 ? 0.04 : 0.02);
 
           positions.push(wx, wy, wz);
+          uvs.push(extra * 0.16, samp.s * 0.09);
           const col = k === 0 ? cRoadEdge : k === 1 ? cShoulder : k <= 3 ? cCliff : cEdge;
           colors.push(col.r, col.g, col.b);
         }
@@ -320,21 +344,135 @@ export class TrackScene {
 
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
       geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
       geo.setIndex(indices);
       geo.computeVertexNormals();
-      const mat = new THREE.MeshStandardMaterial({
-        vertexColors: true,
-        roughness: 0.9,
-        flatShading: true
-      });
-      const mesh = new THREE.Mesh(geo, mat);
+      const mesh = new THREE.Mesh(geo, terrainMat);
       mesh.receiveShadow = true;
       this.group.add(mesh);
     };
 
     buildTerrainSide(-1);
     buildTerrainSide(1);
+  }
+
+  _buildStartGateHouse() {
+    // Pro Downhill World Cup Start Launch Deck + Overhead Truss + Mechanical Drop Gate!
+    const startCenter = this.sampleSurface(10, 0);
+    const gatePos = this.sampleSurface(14.5, 0);
+    const deckMat = new THREE.MeshStandardMaterial({
+      map: getSurfaceTexture('wood', 3, 4),
+      roughness: 0.72
+    });
+    const steelMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.75, roughness: 0.35 });
+    const railOrangeMat = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.45 });
+    const bannerMat = new THREE.MeshBasicMaterial({
+      map: createBannerTexture('EXTREME DOWNHILL · START GATE', '#ea580c', '#ffffff')
+    });
+
+    // Timber Start Launch Platform spanning s=1 to s=18 (top surface sits flush at startCenter.y + 0.01)
+    const deckGroup = new THREE.Group();
+    deckGroup.position.set(startCenter.x, startCenter.y - 0.11, startCenter.z);
+    deckGroup.rotation.order = 'YXZ';
+    deckGroup.rotation.y = -startCenter.heading;
+    deckGroup.rotation.x = startCenter.slopeAngle;
+
+    const deckWidth = startCenter.halfWidth * 1.98;
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(deckWidth, 0.24, 17.5), deckMat);
+    deck.receiveShadow = true;
+    deckGroup.add(deck);
+
+    // Side safety guardrails & 4 starting stall lane markers
+    for (const side of [-1, 1]) {
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.05, 17.5), railOrangeMat);
+      rail.position.set(side * (deckWidth * 0.5 - 0.1), 0.58, 0);
+      deckGroup.add(rail);
+    }
+
+    const lineMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
+    for (let lane = -1; lane <= 1; lane++) {
+      const div = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.02, 13.0), lineMat);
+      div.position.set(lane * (deckWidth * 0.24), 0.13, 1.2);
+      deckGroup.add(div);
+    }
+    // Back start house wall behind grid
+    const backWall = new THREE.Mesh(new THREE.BoxGeometry(deckWidth, 2.2, 0.4), steelMat);
+    backWall.position.set(0, 1.1, 8.6);
+    deckGroup.add(backWall);
+
+    this.group.add(deckGroup);
+
+    // Overhead Start Gantry + Mechanical Dropping Start Gate at s=14.5
+    const gantry = new THREE.Group();
+    gantry.position.set(gatePos.x, gatePos.y + 0.12, gatePos.z);
+    gantry.rotation.y = -gatePos.heading;
+
+    const span = gatePos.halfWidth * 2.04;
+    const lPost = new THREE.Mesh(new THREE.BoxGeometry(0.5, 4.6, 0.5), steelMat);
+    lPost.position.set(-span * 0.5, 2.2, 0);
+    const rPost = new THREE.Mesh(new THREE.BoxGeometry(0.5, 4.6, 0.5), steelMat);
+    rPost.position.set(span * 0.5, 2.2, 0);
+    const topBanner = new THREE.Mesh(new THREE.BoxGeometry(span + 0.7, 1.2, 0.48), bannerMat);
+    topBanner.position.set(0, 4.15, 0);
+    gantry.add(lPost, rPost, topBanner);
+
+    // 3-Light Tree (Red, Amber, Green) centered under gantry
+    this.startLights = [];
+    const lightColors = [0xef4444, 0xf59e0b, 0x22c55e];
+    for (let i = 0; i < 3; i++) {
+      const housing = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.42, 0.3), steelMat);
+      housing.position.set((i - 1) * 0.52, 3.25, 0.15);
+      const bulbMat = new THREE.MeshStandardMaterial({
+        color: lightColors[i],
+        emissive: lightColors[i],
+        emissiveIntensity: i === 0 ? 2.4 : 0.15
+      });
+      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 8), bulbMat);
+      bulb.position.set((i - 1) * 0.52, 3.25, 0.30);
+      this.startLights.push(bulbMat);
+      gantry.add(housing, bulb);
+    }
+
+    // Mechanical Dropping Gate Bar (flips forward flat when race starts!)
+    this.startGatePivot = new THREE.Group();
+    this.startGatePivot.position.set(0, 0.08, 0);
+    const barMat = new THREE.MeshStandardMaterial({
+      map: getSurfaceTexture('chevron', 4, 1),
+      roughness: 0.4
+    });
+    const gateBar = new THREE.Mesh(new THREE.BoxGeometry(span - 0.6, 0.58, 0.14), barMat);
+    gateBar.position.set(0, 0.32, 0);
+    this.startGatePivot.add(gateBar);
+    gantry.add(this.startGatePivot);
+
+    this.group.add(gantry);
+  }
+
+  /**
+   * Animates the downhill mechanical starting gate drop (`0 = locked upright`, `1 = dropped flat`)
+   * and updates the overhead start lights!
+   */
+  setStartGateState(countdownRemaining, openProgress) {
+    if (this.startGatePivot) {
+      // Negative X rotation drops the top of the gate forward toward -Z!
+      this.startGatePivot.rotation.x = -Math.min(1, Math.max(0, openProgress)) * (Math.PI * 0.48);
+    }
+    if (this.startLights.length === 3) {
+      if (openProgress > 0.05) {
+        this.startLights[0].emissiveIntensity = 0.1;
+        this.startLights[1].emissiveIntensity = 0.1;
+        this.startLights[2].emissiveIntensity = 3.0; // GREEN GO!
+      } else if (countdownRemaining <= 1.1) {
+        this.startLights[0].emissiveIntensity = 0.3;
+        this.startLights[1].emissiveIntensity = 2.8; // AMBER READY!
+        this.startLights[2].emissiveIntensity = 0.1;
+      } else {
+        this.startLights[0].emissiveIntensity = 2.6; // RED HOLD!
+        this.startLights[1].emissiveIntensity = 0.1;
+        this.startLights[2].emissiveIntensity = 0.1;
+      }
+    }
   }
 
   _buildRampsBridgesAndMarkers() {
@@ -372,7 +510,6 @@ export class TrackScene {
       }
     }
 
-    // Bridge side rails & blue river beneath bridges in Bamboo Valley
     if (this.data.bridgeZones) {
       const riverMat = new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.15, metalness: 0.45 });
       for (const br of this.data.bridgeZones) {
@@ -396,7 +533,6 @@ export class TrackScene {
       }
     }
 
-    // Course edge warning flags on sharp turns for pro downhill feel
     const flagMat = new THREE.MeshStandardMaterial({ color: this.cfg.theme.accentHex, roughness: 0.5 });
     for (let s = 40; s < this.cfg.length - 40; s += 26) {
       const c = this.sampleSurface(s, 0);
@@ -418,7 +554,7 @@ export class TrackScene {
     const rockMat = new THREE.MeshStandardMaterial({
       color: theme.rockColor,
       bumpMap: rockMaps.bumpMap,
-      bumpScale: 0.04,
+      bumpScale: 0.05,
       roughness: 0.88,
       flatShading: true
     });
@@ -429,11 +565,7 @@ export class TrackScene {
       bumpScale: 0.05,
       roughness: 0.9
     });
-    const puddleMat = new THREE.MeshStandardMaterial({
-      color: 0x38bdf8,
-      roughness: 0.08,
-      metalness: 0.6
-    });
+    const puddleMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.08, metalness: 0.6 });
     const moundMat = new THREE.MeshStandardMaterial({ color: theme.roadColor, roughness: 0.88 });
     const lavaMat = new THREE.MeshStandardMaterial({
       map: getSurfaceTexture('lava', 2, 1),
@@ -535,12 +667,13 @@ export class TrackScene {
 
   _buildScenery() {
     const cfg = this.cfg;
-    const step = this.quality === 'low' ? 14 : this.quality === 'medium' ? 8.5 : 6.0;
+    const step = this.quality === 'low' ? 14 : this.quality === 'medium' ? 8.5 : 5.8;
     const treeTransforms = [];
     const boulderTransforms = [];
+    const grassTransforms = [];
     const dummy = new THREE.Object3D();
 
-    for (let s = 12; s < cfg.length - 10; s += step) {
+    for (let s = 18; s < cfg.length - 10; s += step) {
       const center = this.sampleSurface(s, 0);
       if (center.isGap) continue;
 
@@ -549,6 +682,16 @@ export class TrackScene {
         const uDist = center.halfWidth + 2.8 + hash * 18.0;
         const pt = this.sampleSurface(s, side * uDist);
         const scale = 0.8 + hash * 0.75;
+
+        // Trailside wind-swaying grass / scrub tufts along edges!
+        if (this.quality !== 'low' && hash > 0.25) {
+          const gPt = this.sampleSurface(s + 1.1, side * (center.halfWidth + 0.5 + hash * 2.2));
+          dummy.position.set(gPt.x, gPt.y - 0.05, gPt.z);
+          dummy.rotation.set(0, hash * 6.28, 0);
+          dummy.scale.set(0.6 + hash * 0.5, 0.7 + hash * 0.6, 0.6 + hash * 0.5);
+          dummy.updateMatrix();
+          grassTransforms.push(dummy.matrix.clone());
+        }
 
         if (cfg.id === 'desert_canyon' || cfg.id === 'extreme_rocky' || cfg.id === 'volcano_ridge') {
           if (hash < 0.68 || cfg.id !== 'desert_canyon') {
@@ -597,24 +740,61 @@ export class TrackScene {
       this.group.add(inst);
     }
 
+    // Swaying trailside grass/scrub tufts
+    if (grassTransforms.length > 0 && cfg.id !== 'volcano_ridge') {
+      const grassGeo = new THREE.ConeGeometry(0.32, 0.72, 5);
+      grassGeo.translate(0, 0.36, 0);
+      const grassCol =
+        cfg.id === 'desert_canyon'
+          ? 0x848c45
+          : cfg.id === 'snow_mountain'
+          ? 0xb8d0d8
+          : cfg.id === 'extreme_rocky'
+          ? 0x57534e
+          : 0x3f8f29;
+      const grassMat = applyWindSway(
+        new THREE.MeshStandardMaterial({ color: grassCol, roughness: 0.85, flatShading: true }),
+        0.05,
+        0.45,
+        true
+      );
+      const grassInst = new THREE.InstancedMesh(grassGeo, grassMat, grassTransforms.length);
+      grassTransforms.forEach((m, idx) => grassInst.setMatrixAt(idx, m));
+      this.group.add(grassInst);
+    }
+
     if (treeTransforms.length > 0) {
       if (cfg.id === 'desert_canyon') {
         const cactusGeo = new THREE.CylinderGeometry(0.28, 0.34, 4.4, 7);
         cactusGeo.translate(0, 2.2, 0);
-        const cactusMat = new THREE.MeshStandardMaterial({ color: 0x3b7a38, roughness: 0.85 });
+        const cactusMat = applyWindSway(
+          new THREE.MeshStandardMaterial({ color: 0x3b7a38, roughness: 0.85 }),
+          1.2,
+          0.14,
+          true
+        );
         const inst = new THREE.InstancedMesh(cactusGeo, cactusMat, treeTransforms.length);
         treeTransforms.forEach((m, idx) => inst.setMatrixAt(idx, m));
         this.group.add(inst);
       } else if (cfg.id === 'bamboo_valley') {
-        // Tall Emerald Bamboo Stalks + Leaf Tuft
         const stalkGeo = new THREE.CylinderGeometry(0.14, 0.19, 8.8, 6);
         stalkGeo.translate(0, 4.4, 0);
-        const stalkMat = new THREE.MeshStandardMaterial({ color: 0x4d7c0f, roughness: 0.65 });
+        const stalkMat = applyWindSway(
+          new THREE.MeshStandardMaterial({ color: 0x4d7c0f, roughness: 0.65 }),
+          0.8,
+          0.42,
+          true
+        );
         const stalkInst = new THREE.InstancedMesh(stalkGeo, stalkMat, treeTransforms.length);
 
         const tuftGeo = new THREE.ConeGeometry(1.3, 2.5, 6);
         tuftGeo.translate(0, 8.4, 0);
-        const tuftMat = new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.8, flatShading: true });
+        const tuftMat = applyWindSway(
+          new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.8, flatShading: true }),
+          0.8,
+          0.42,
+          true
+        );
         const tuftInst = new THREE.InstancedMesh(tuftGeo, tuftMat, treeTransforms.length);
 
         treeTransforms.forEach((m, idx) => {
@@ -623,10 +803,15 @@ export class TrackScene {
         });
         this.group.add(stalkInst, tuftInst);
       } else {
-        // Multi-tier Pine / Redwood Trees!
+        // Multi-tier Pine / Redwood Trees with GPU Wind Sway!
         const trunkGeo = new THREE.CylinderGeometry(0.22, 0.36, 3.6, 6);
         trunkGeo.translate(0, 1.8, 0);
-        const trunkMat = new THREE.MeshStandardMaterial({ color: 0x452b1b, roughness: 0.95 });
+        const trunkMat = applyWindSway(
+          new THREE.MeshStandardMaterial({ color: 0x452b1b, roughness: 0.95 }),
+          1.2,
+          0.18,
+          true
+        );
         const trunkInst = new THREE.InstancedMesh(trunkGeo, trunkMat, treeTransforms.length);
 
         const crownColor =
@@ -637,11 +822,12 @@ export class TrackScene {
             : cfg.id === 'redwood_park'
             ? 0x1c5424
             : 0x226b2a;
-        const crownMat = new THREE.MeshStandardMaterial({
-          color: crownColor,
-          roughness: 0.86,
-          flatShading: true
-        });
+        const crownMat = applyWindSway(
+          new THREE.MeshStandardMaterial({ color: crownColor, roughness: 0.86, flatShading: true }),
+          1.2,
+          0.26,
+          true
+        );
 
         const lowTierGeo = new THREE.ConeGeometry(2.3, 4.4, 7);
         lowTierGeo.translate(0, 4.2, 0);
@@ -662,7 +848,12 @@ export class TrackScene {
         if (cfg.id === 'snow_mountain') {
           const capGeo = new THREE.ConeGeometry(1.3, 2.8, 7);
           capGeo.translate(0, 7.6, 0);
-          const capMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.65, flatShading: true });
+          const capMat = applyWindSway(
+            new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.65, flatShading: true }),
+            1.2,
+            0.26,
+            true
+          );
           const capInst = new THREE.InstancedMesh(capGeo, capMat, treeTransforms.length);
           treeTransforms.forEach((m, idx) => capInst.setMatrixAt(idx, m));
           this.group.add(capInst);
@@ -721,8 +912,6 @@ export class TrackScene {
       this.group.add(g);
       return { group: g, lPillar, rPillar };
     };
-
-    buildArch(8, createBannerTexture('EXTREME DOWNHILL', '#ea580c', '#ffffff'), 0x1e293b, false);
 
     this.checkpointGroups = [];
     this.cfg.checkpoints.forEach((cpS, idx) => {
@@ -784,7 +973,7 @@ export function buildMenuStage() {
   const platformMat = new THREE.MeshStandardMaterial({
     map: rockMaps.map,
     bumpMap: rockMaps.bumpMap,
-    bumpScale: 0.04,
+    bumpScale: 0.05,
     roughness: 0.85
   });
   const platform = new THREE.Mesh(platformGeo, platformMat);
@@ -798,7 +987,7 @@ export function buildMenuStage() {
     new THREE.MeshStandardMaterial({
       map: dirtMaps.map,
       bumpMap: dirtMaps.bumpMap,
-      bumpScale: 0.03,
+      bumpScale: 0.04,
       roughness: 0.9
     })
   );
@@ -825,7 +1014,12 @@ export function buildMenuStage() {
   });
 
   const trunkMat = new THREE.MeshStandardMaterial({ color: 0x3b2416, roughness: 0.95 });
-  const pineMat = new THREE.MeshStandardMaterial({ color: 0x1e4d2b, roughness: 0.85, flatShading: true });
+  const pineMat = applyWindSway(
+    new THREE.MeshStandardMaterial({ color: 0x1e4d2b, roughness: 0.85, flatShading: true }),
+    0.0,
+    0.22,
+    false
+  );
   [
     [-4.6, -0.2, -3.2, 0.9],
     [-5.8, -0.4, -5.0, 1.15],

@@ -8,6 +8,7 @@ import { BikeModel } from './engine/BikeBuilder.js';
 import { RiderModel } from './engine/RiderBuilder.js';
 import { TrackScene, buildMenuStage } from './engine/TrackBuilder.js';
 import { ParticleSystem } from './engine/ParticleSystem.js';
+import { windUniforms } from './engine/Textures.js';
 import { BikePhysics } from './engine/BikePhysics.js';
 import { RivalSystem } from './engine/RivalSystem.js';
 import { MenuUI } from './ui/MenuUI.js';
@@ -79,6 +80,7 @@ class ExtremeDownhillApp {
       onViewChange: (view) => {
         this.menuView = view;
         this.orbitYaw = 0;
+        this._rebuildShowcaseModels();
       },
       onBikeChange: () => this._rebuildShowcaseModels(),
       onGearChange: () => this._rebuildShowcaseModels(),
@@ -233,7 +235,8 @@ class ExtremeDownhillApp {
     this.showcaseBike.root.rotation.z = 0.07;
 
     this.showcaseRider = new RiderModel();
-    this.showcaseRider.rebuild(d.character, d.gear);
+    const hideHelmet = this.menuView === 'character' && this.menuUI && this.menuUI.previewHideHelmet;
+    this.showcaseRider.rebuild(d.character, d.gear, { hideHelmet });
     this.showcaseRider.root.position.set(-0.48, 0, 0.42);
     this.showcaseRider.root.rotation.y = -0.22;
 
@@ -321,7 +324,7 @@ class ExtremeDownhillApp {
     this.physics = new BikePhysics(this.trackScene, bikeCfg, d.settings.sensitivity);
 
     this.rivals = d.settings.rivalsEnabled ? new RivalSystem(this.scene, this.trackScene) : null;
-    this.lastPlayerRank = this.rivals ? 4 : 1;
+    this.lastPlayerRank = this.rivals ? 11 : 1;
 
     const rec = d.records[trackId];
     this.hudUI.mount(trackCfg, rec ? rec.bestTime : null, Boolean(this.rivals));
@@ -333,6 +336,7 @@ class ExtremeDownhillApp {
     this.crashModalTimer = 0;
     this.shakeIntensity = 0;
     this.bumpCooldown = 0;
+    this.trackScene.setStartGateState(this.countdownTimer, 0);
 
     this._syncBikeTransform();
     const backX = -Math.sin(this.physics.yaw) * 4.8;
@@ -416,6 +420,7 @@ class ExtremeDownhillApp {
 
     if (this.racePhase === 'countdown') {
       this.countdownTimer -= dt;
+      this.trackScene.setStartGateState(this.countdownTimer, 0);
       const num = Math.ceil(this.countdownTimer);
       if (num < this.lastCountdownNum && num >= 1) {
         this.lastCountdownNum = num;
@@ -437,6 +442,7 @@ class ExtremeDownhillApp {
 
     if (this.racePhase === 'riding') {
       this.raceTime += dt;
+      this.trackScene.setStartGateState(0, Math.min(1, this.raceTime / 0.35));
       if (this.bumpCooldown > 0) this.bumpCooldown -= dt;
       const frameInput = this.hudUI.consumeFrameInputs();
 
@@ -738,6 +744,7 @@ class ExtremeDownhillApp {
     requestAnimationFrame(() => this._loop());
     const dt = Math.min(0.04, this.clock.getDelta());
     this.elapsed += dt;
+    windUniforms.uTime.value = this.elapsed;
 
     if (this.mode === 'menu') {
       this._updateMenu(dt);

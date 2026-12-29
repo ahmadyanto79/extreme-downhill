@@ -66,8 +66,9 @@ function buildWheel(radius, tireWidth, rimDepth, spokeCount, tireMat, rimMat, hu
 }
 
 export class BikeModel {
-  constructor(bikeConfig, primaryColor) {
+  constructor(bikeConfig, primaryColor, options = {}) {
     this.config = bikeConfig;
+    this.castShadow = options.castShadow !== false;
     this.root = new THREE.Group();
     this.chassisGroup = new THREE.Group();
     this.steerGroup = new THREE.Group();
@@ -84,6 +85,11 @@ export class BikeModel {
     this.saddleLocal = new THREE.Vector3(0, 0.88, 0.28);
 
     this.build(primaryColor || bikeConfig.defaultColor);
+    if (!this.castShadow) {
+      this.root.traverse((o) => {
+        if (o.isMesh) o.castShadow = false;
+      });
+    }
   }
 
   setColor(hexColor) {

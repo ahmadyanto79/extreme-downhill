@@ -16,10 +16,10 @@ export class BikePhysics {
     this.phys = bikeConfig.physics;
     this.sensitivity = sensitivity;
 
-    this.reset(10);
+    this.reset(6.6, 1.1);
   }
 
-  reset(startS = 10, startU = 0.65) {
+  reset(startS = 6.6, startU = 1.1) {
     const surf = this.track.sampleSurface(startS, startU);
     this.s = startS;
     this.u = startU;

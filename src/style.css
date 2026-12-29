@@ -939,6 +939,8 @@ select {
   padding: 8px 10px;
   border-radius: 8px;
   font-size: 12.5px;
+  max-height: 150px;
+  overflow-y: auto;
 }
 
 .standing-row {

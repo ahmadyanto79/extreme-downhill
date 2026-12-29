@@ -7,85 +7,101 @@ import { RiderModel } from './RiderBuilder.js';
 function createMarkerSprite(label, colorHex) {
   const c = document.createElement('canvas');
   c.width = 128;
-  c.height = 64;
+  c.height = 56;
   const ctx = c.getContext('2d');
-  ctx.fillStyle = 'rgba(10, 15, 22, 0.82)';
-  ctx.fillRect(10, 8, 108, 42);
+  ctx.fillStyle = 'rgba(10, 15, 22, 0.78)';
+  ctx.fillRect(10, 6, 108, 38);
   ctx.strokeStyle = colorHex;
   ctx.lineWidth = 4;
-  ctx.strokeRect(10, 8, 108, 42);
+  ctx.strokeRect(10, 6, 108, 38);
   ctx.fillStyle = '#ffffff';
-  ctx.font = '900 22px Impact, Arial Black, sans-serif';
+  ctx.font = '900 20px Impact, Arial Black, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(label, 64, 30);
+  ctx.fillText(label, 64, 26);
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   const mat = new THREE.SpriteMaterial({ map: tex, depthTest: true });
   const sprite = new THREE.Sprite(mat);
-  sprite.scale.set(1.05, 0.52, 1);
-  sprite.position.set(0, 2.05, 0);
+  sprite.scale.set(0.95, 0.44, 1);
+  sprite.position.set(0, 2.02, 0);
   return sprite;
 }
+
+// 4x4 staggered starting grid inside the Downhill Start Gate House (s = 4m .. 11.8m)
+// Slot index 10 (s = 6.6, u = 0.85) is reserved for the Player!
+const GRID_SLOTS_15 = [
+  { s: 11.8, u: -3.4 },
+  { s: 11.8, u: -1.1 },
+  { s: 11.8, u: 1.1 },
+  { s: 11.8, u: 3.4 },
+  { s: 9.2, u: -3.4 },
+  { s: 9.2, u: -1.1 },
+  { s: 9.2, u: 1.1 },
+  { s: 9.2, u: 3.4 },
+  { s: 6.6, u: -3.4 },
+  { s: 6.6, u: -1.1 },
+  // Player sits at { s: 6.6, u: 1.1 }
+  { s: 6.6, u: 3.4 },
+  { s: 4.0, u: -3.4 },
+  { s: 4.0, u: -1.1 },
+  { s: 4.0, u: 1.1 },
+  { s: 4.0, u: 3.4 }
+];
 
 export class RivalSystem {
   constructor(scene, trackScene) {
     this.scene = scene;
     this.track = trackScene;
     this.rivals = [];
-    this.lastPlayerRank = 1;
-
     this._spawnRivals();
   }
 
   _spawnRivals() {
     const cfg = this.track.cfg;
     const baseGoldSpeed = cfg.length / cfg.medals.gold;
-    const gridSlots = [
-      { s: 11.5, u: -1.8 },
-      { s: 10.5, u: 1.9 },
-      { s: 12.2, u: -0.7 }
-    ];
 
     RIVAL_ROSTER.forEach((def, idx) => {
       const bikeCfg = getBikeById(def.bikeId);
-      const bike = new BikeModel(bikeCfg, def.bikeColor);
+      const bike = new BikeModel(bikeCfg, def.bikeColor, { castShadow: false });
       const rider = new RiderModel();
       rider.rebuild(
         {
-          presetId: idx === 2 ? 'maya' : 'raka',
-          skinColor: idx === 1 ? '#e8b88a' : '#c98d5b',
-          hairStyle: 'short',
-          hairColor: '#171717',
+          presetId: def.gender === 'female' ? 'maya' : 'raka',
+          skinColor: def.skin,
+          hairStyle: def.hair,
+          hairColor: def.hairCol,
           raceNumber: def.number
         },
         {
-          outfitStyle: 'mtb_jersey',
+          outfitStyle: idx % 3 === 0 ? 'racing_suit' : 'mtb_jersey',
           suitColor: def.suitColor,
           pantsColor: '#18181b',
           glovesColor: def.suitColor,
           shoesColor: '#e2e8f0',
-          helmetStyle: idx === 0 ? 'extreme_helmet' : 'full_face',
+          helmetStyle: def.helmetStyle,
           helmetColor: def.helmetColor,
           goggleColor: def.goggleColor,
-          backGear: idx === 1 ? 'hydropack' : 'none',
+          backGear: idx % 2 === 0 ? 'hydropack' : 'none',
           neckBrace: true
-        }
+        },
+        { castShadow: false }
       );
 
       bike.root.add(rider.root);
-      const tag = createMarkerSprite(`${def.name}`, def.helmetColor);
+      const tag = createMarkerSprite(def.name, def.helmetColor);
       bike.root.add(tag);
       this.scene.add(bike.root);
 
-      const slot = gridSlots[idx];
+      const slot = GRID_SLOTS_15[idx];
       const surf = this.track.sampleSurface(slot.s, slot.u);
 
-      this.rivals.push({
+      const rival = {
         def,
         bike,
         rider,
+        slot,
         s: slot.s,
         u: slot.u,
         uTarget: slot.u,
@@ -98,27 +114,23 @@ export class RivalSystem {
         yaw: surf.heading,
         leanAngle: 0,
         wheelSpin: 0,
-        crankAngle: idx * 1.4,
+        crankAngle: idx * 0.85,
         activeTrick: null,
         trickProgress: 0,
         finished: false,
         finishTime: null
-      });
+      };
+      this.rivals.push(rival);
+      this._syncTransform(rival, surf, true);
     });
   }
 
   reset() {
-    const gridSlots = [
-      { s: 11.5, u: -1.8 },
-      { s: 10.5, u: 1.9 },
-      { s: 12.2, u: -0.7 }
-    ];
-    this.rivals.forEach((r, idx) => {
-      const slot = gridSlots[idx];
-      const surf = this.track.sampleSurface(slot.s, slot.u);
-      r.s = slot.s;
-      r.u = slot.u;
-      r.uTarget = slot.u;
+    this.rivals.forEach((r) => {
+      const surf = this.track.sampleSurface(r.slot.s, r.slot.u);
+      r.s = r.slot.s;
+      r.u = r.slot.u;
+      r.uTarget = r.slot.u;
       r.y = surf.y;
       r.vy = 0;
       r.grounded = true;
@@ -130,30 +142,32 @@ export class RivalSystem {
       r.trickProgress = 0;
       r.finished = false;
       r.finishTime = null;
-      this._syncTransform(r, surf);
+      this._syncTransform(r, surf, true);
     });
   }
 
   _pickLane(r, surf) {
-    // Stay centered on bridges and ramps!
     if (surf.isBridge || surf.isRamp || surf.isGap) return 0;
 
-    let desiredU = Math.sin(r.s * 0.025 + r.def.paceFactor * 12) * (surf.halfWidth * 0.45);
+    // Taper starting spread cleanly into main track width
+    const spreadLimit = Math.max(1.2, surf.halfWidth * 0.72);
+    let desiredU = Math.sin(r.s * 0.025 + r.def.paceFactor * 19 + r.slot.u) * (spreadLimit * 0.65);
+
     const obstacles = this.track.data.obstacles;
     for (let i = 0; i < obstacles.length; i++) {
       const obs = obstacles[i];
-      if (obs.s < r.s || obs.s > r.s + 18) continue;
+      if (obs.s < r.s || obs.s > r.s + 17) continue;
       if (obs.type === 'slalom_gate') {
         desiredU = obs.u;
         break;
       }
       if (!obs.jumpable || obs.type === 'lava_crack') {
         if (Math.abs(desiredU - obs.u) < (obs.radius || 1.0) + 0.85) {
-          desiredU = obs.u > 0 ? -surf.halfWidth * 0.52 : surf.halfWidth * 0.52;
+          desiredU = obs.u > 0 ? -spreadLimit * 0.7 : spreadLimit * 0.7;
         }
       }
     }
-    return Math.max(-surf.halfWidth * 0.72, Math.min(surf.halfWidth * 0.72, desiredU));
+    return Math.max(-spreadLimit, Math.min(spreadLimit, desiredU));
   }
 
   update(dt, raceTime, playerPhysics, callbacks = {}) {
@@ -166,21 +180,21 @@ export class RivalSystem {
         const surf = this.track.sampleSurface(Math.min(cfg.length + 18, r.s), r.u);
         r.y = surf.y;
         r.wheelSpin += (r.speed * dt) / 0.36;
-        this._syncTransform(r, surf);
+        const nearPlayer = Math.abs(r.s - playerPhysics.s) < 95;
+        this._syncTransform(r, surf, nearPlayer);
         continue;
       }
 
       const surf = this.track.sampleSurface(r.s, r.u);
       r.uTarget = this._pickLane(r, surf);
 
-      // Gentle competitive rubber-banding so battles remain exciting
       const gap = playerPhysics.s - r.s;
-      const rubber = Math.max(-2.6, Math.min(3.2, gap * 0.045));
-      const desiredSpeed = Math.max(12, r.targetPace + rubber + (-surf.slopeAngle * 14));
-      r.speed += (desiredSpeed - r.speed) * Math.min(1, dt * 2.4);
+      const rubber = Math.max(-2.2, Math.min(2.6, gap * 0.032));
+      const desiredSpeed = Math.max(11, r.targetPace + rubber + -surf.slopeAngle * 13);
+      r.speed += (desiredSpeed - r.speed) * Math.min(1, dt * 2.5);
 
       const du = r.uTarget - r.u;
-      const lateralSpeed = Math.max(-5.5, Math.min(5.5, du * 2.2));
+      const lateralSpeed = Math.max(-5.2, Math.min(5.2, du * 2.3));
       r.u += lateralSpeed * dt;
       r.s += r.speed * dt;
 
@@ -188,7 +202,6 @@ export class RivalSystem {
       const isOverGap = nextSurf.isGap && Math.abs(r.u) <= nextSurf.halfWidth + 1.2;
       const groundY = isOverGap ? nextSurf.centerY - 18.0 : nextSurf.y;
 
-      // Jump over lava cracks & logs cleanly
       if (r.grounded) {
         let shouldJump = false;
         for (const obs of this.track.data.obstacles) {
@@ -208,7 +221,7 @@ export class RivalSystem {
           r.grounded = false;
           r.y += 0.1;
           if (isOverGap) {
-            r.activeTrick = r.def.number === '14' ? 'WHIP' : 'NO-HANDER';
+            r.activeTrick = r.def.paceFactor > 0.9 ? 'WHIP' : 'NO-HANDER';
             r.trickProgress = 0;
           }
         } else {
@@ -235,7 +248,6 @@ export class RivalSystem {
         }
       }
 
-      // Soft bike-to-bike rubbing / bump with player!
       if (!playerPhysics.crashed && !playerPhysics.finished && Math.abs(r.s - playerPhysics.s) < 1.35) {
         const uDiff = playerPhysics.u - r.u;
         if (Math.abs(uDiff) < 0.78 && Math.abs(playerPhysics.y - r.y) < 1.1) {
@@ -258,16 +270,20 @@ export class RivalSystem {
         r.finishTime = raceTime;
       }
 
-      this._syncTransform(r, nextSurf);
+      // LOD optimization: update full limb IK only when within 95m of player!
+      const nearPlayer = Math.abs(r.s - playerPhysics.s) < 95;
+      this._syncTransform(r, nextSurf, nearPlayer);
     }
   }
 
-  _syncTransform(r, surf) {
+  _syncTransform(r, surf, animateDetail = true) {
     r.bike.root.position.set(surf.x, r.y, surf.z);
     r.bike.root.rotation.order = 'YXZ';
     r.bike.root.rotation.y = -r.yaw;
     r.bike.root.rotation.x = r.grounded ? surf.slopeAngle : Math.max(-0.4, Math.min(0.4, r.vy * 0.04));
     r.bike.root.rotation.z = -r.leanAngle + surf.bank * 0.35;
+
+    if (!animateDetail) return;
 
     r.bike.updateVisuals({
       wheelSpin: r.wheelSpin,

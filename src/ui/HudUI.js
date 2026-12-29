@@ -36,7 +36,7 @@ export class HudUI {
             ${
               rivalsEnabled
                 ? `<div class="hud-box rank-box">
-                    <div id="hud-rank" class="hud-rank-val">#1<small>/4</small></div>
+                    <div id="hud-rank" class="hud-rank-val">#11<small>/16</small></div>
                     <div class="hud-sub-line">POSISI</div>
                   </div>`
                 : ''

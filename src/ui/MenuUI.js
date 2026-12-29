@@ -29,6 +29,7 @@ export class MenuUI {
     this.cb = callbacks;
     this.activePanel = null;
     this.lockNotice = '';
+    this.previewHideHelmet = true;
   }
 
   openPanel(panelName) {
@@ -266,6 +267,13 @@ export class MenuUI {
           <button id="btn-close-panel" class="panel-close">TUTUP ✕</button>
         </div>
         <div class="panel-scroll">
+          <div class="setting-row">
+            <span>Tampilkan Wajah & Rambut Penuh</span>
+            <button id="btn-toggle-face-preview" class="option-chip ${this.previewHideHelmet ? 'active' : ''}">
+              ${this.previewHideHelmet ? 'MODE WAJAH (HELM DILEPAS)' : 'MODE HELM (TERPASANG)'}
+            </button>
+          </div>
+
           <div>
             <div class="section-label">Pilih Karakter (Pria & Wanita)</div>
             <div class="option-row">
@@ -327,7 +335,7 @@ export class MenuUI {
           </div>
         </div>
         <div class="panel-footer">
-          <span style="font-size:12px;color:var(--text-muted);">Nomor punggung tampil di jersey 3D</span>
+          <span style="font-size:12px;color:var(--text-muted);">Mata, hidung, bibir & telinga tampil realistis</span>
           <button id="btn-goto-customize" class="btn-secondary">Atur Baju & Helm ▸</button>
         </div>
       </section>
@@ -457,9 +465,9 @@ export class MenuUI {
           </div>
 
           <div class="setting-row">
-            <span>Lawan Balap AI (3 Rival Downhill)</span>
+            <span>Lawan Balap AI (15 Rival Downhill)</span>
             <button id="btn-toggle-rivals" class="option-chip ${s.rivalsEnabled ? 'active' : ''}">
-              ${s.rivalsEnabled ? 'AKTIF (4 PEMBALAP)' : 'SOLO TIME TRIAL'}
+              ${s.rivalsEnabled ? 'AKTIF (16 PEMBALAP)' : 'SOLO TIME TRIAL'}
             </button>
           </div>
 
@@ -601,6 +609,13 @@ export class MenuUI {
         this.cb.onBikeChange && this.cb.onBikeChange();
         this.render();
       });
+    });
+
+    this.container.querySelector('#btn-toggle-face-preview')?.addEventListener('click', () => {
+      clickSfx();
+      this.previewHideHelmet = !this.previewHideHelmet;
+      this.cb.onGearChange && this.cb.onGearChange();
+      this.render();
     });
 
     this.container.querySelectorAll('[data-char-id]').forEach((el) => {

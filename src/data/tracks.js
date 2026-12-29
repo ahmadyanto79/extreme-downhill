@@ -514,7 +514,13 @@ export function generateTrackData(trackId) {
     if (isBridge) surface = 'wood';
 
     let halfWidth = cfg.baseWidth * 0.5;
-    if (s < 40 || s > cfg.length - 55) halfWidth += 1.0;
+    if (s <= 22) {
+      halfWidth = Math.max(halfWidth, 5.4); // Wide World Cup Start Platform for 16 riders!
+    } else if (s < 42) {
+      const blend = (s - 22) / 20;
+      halfWidth = 5.4 + (halfWidth - 5.4) * blend;
+    }
+    if (s > cfg.length - 55) halfWidth += 1.0;
     if (isRamp || isGap) halfWidth = Math.max(halfWidth, 3.0);
     if (isBridge) halfWidth = 2.05; // Narrow exciting bridge plank!
 
