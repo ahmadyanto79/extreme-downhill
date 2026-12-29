@@ -1,0 +1,10 @@
+{
+  "appId": "com.antigravity.extremedownhill",
+  "appName": "EXTREME DOWNHILL",
+  "webDir": "dist",
+  "bundledWebRuntime": false,
+  "android": {
+    "allowMixedContent": true,
+    "backgroundColor": "#0a0f16"
+  }
+}
