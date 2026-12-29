@@ -96,7 +96,7 @@ export class BikePhysics {
     const dx = this.x - base.x;
     const dz = this.z - base.z;
     const projAlong = dx * base.tx + dz * base.tz;
-    const newS = Math.max(0, Math.min(this.track.cfg.length + 25, base.s + projAlong));
+    const newS = Math.max(0, Math.min(this.track.cfg.length + 48, base.s + projAlong));
     const surf = this.track.sampleSurface(newS, 0);
     const u = (this.x - surf.x) * surf.rx + (this.z - surf.z) * surf.rz;
     this.s = newS;
@@ -106,13 +106,18 @@ export class BikePhysics {
 
   step(dt, input, callbacks = {}) {
     if (this.finished) {
-      this.speed = Math.max(0, this.speed - 9 * dt);
+      this.speed = Math.max(0, this.speed - 7.5 * dt);
+      const preSurf = this.track.sampleSurface(this.s, this.u);
+      // Steer gently straight inside Finish Stadium Plaza
+      this.yaw += (preSurf.heading - this.yaw) * Math.min(1, dt * 4);
       const fwdX = Math.sin(this.yaw);
       const fwdZ = -Math.cos(this.yaw);
       this.x += fwdX * this.speed * dt;
       this.z += fwdZ * this.speed * dt;
       const surf = this._updateSplineCoords();
-      this.y = surf.y;
+      this.y = surf.y + 0.015;
+      this.pitch += (surf.slopeAngle - this.pitch) * Math.min(1, dt * 10);
+      this.leanAngle *= Math.max(0, 1 - 6 * dt);
       this.wheelSpin += (this.speed * dt) / 0.36;
       return;
     }
@@ -280,7 +285,7 @@ export class BikePhysics {
         this.grounded = false;
         this.vy = -1.5;
       } else {
-        this.y = newGroundY;
+        this.y = newGroundY + 0.015;
         this.vy = vFwd * Math.sin(surf.slopeAngle);
         const targetPitch = surf.slopeAngle + this.wheelieAmount * 0.44;
         this.pitch += (targetPitch - this.pitch) * Math.min(1, dt * 14);
@@ -352,7 +357,7 @@ export class BikePhysics {
           return;
         }
 
-        this.y = newGroundY;
+        this.y = newGroundY + 0.015;
         const impact = Math.abs(this.vy);
         this.grounded = true;
         this.wasRamp = surf.isRamp;
@@ -389,6 +394,7 @@ export class BikePhysics {
       this.vz *= Math.max(0, 1 - 0.55 * dt);
     }
 
+    this.isInPuddle = false;
     this._checkObstacles(surf, callbacks);
 
     const checkpoints = this.track.cfg.checkpoints;
@@ -429,9 +435,21 @@ export class BikePhysics {
       }
 
       if (obs.type === 'puddle') {
-        if (this.grounded && callbacks.onSplash) callbacks.onSplash(this.x, this.y, this.z);
-        this.vx *= 0.992;
-        this.vz *= 0.992;
+        this.isInPuddle = true;
+        if (this.grounded && this.speed > 3 && callbacks.onSplash) {
+          const fx = Math.sin(this.yaw);
+          const fz = -Math.cos(this.yaw);
+          callbacks.onSplash({
+            frontX: this.x + fx * 0.64,
+            frontZ: this.z + fz * 0.64,
+            rearX: this.x - fx * 0.62,
+            rearZ: this.z - fz * 0.62,
+            y: this.y,
+            speed: this.speed
+          });
+        }
+        this.vx *= 0.994;
+        this.vz *= 0.994;
         continue;
       }
 

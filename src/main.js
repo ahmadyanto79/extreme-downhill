@@ -33,6 +33,8 @@ class ExtremeDownhillApp {
     });
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.08;
+    this.pmremGen = new THREE.PMREMGenerator(this.renderer);
+    this.envTarget = null;
 
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(62, 16 / 9, 0.2, 1200);
@@ -50,6 +52,7 @@ class ExtremeDownhillApp {
     this.racePhase = 'idle';
     this.pausedFromPhase = 'riding';
     this.countdownTimer = 0;
+    this.countdownTimeout = null;
     this.lastCountdownNum = 4;
     this.raceTime = 0;
     this.crashModalTimer = 0;
@@ -59,6 +62,7 @@ class ExtremeDownhillApp {
     this.particleAccum = 0;
     this.lastPlayerRank = 1;
     this.bumpCooldown = 0;
+    this.splashCooldown = 0;
 
     this._initUi();
     this._applySettings();
@@ -75,6 +79,7 @@ class ExtremeDownhillApp {
       },
       onPlay: () => {
         this._unlockAudio();
+        this._requestLandscapeFullscreen();
         this.startRace(this.storage.data.selectedTrackId);
       },
       onViewChange: (view) => {
@@ -90,6 +95,7 @@ class ExtremeDownhillApp {
     this.hudUI = new HudUI(this.hudLayer, {
       onPause: () => this.pauseRace(),
       onResume: () => this.resumeRace(),
+      onToggleFullscreen: () => this._toggleFullscreen(),
       onTogglePause: () => {
         if (this.mode !== 'race') return;
         if (this.racePhase === 'riding' || this.racePhase === 'countdown') this.pauseRace();
@@ -120,6 +126,79 @@ class ExtremeDownhillApp {
     const s = this.storage.data.settings;
     this.audio.setVolumes(s.musicVolume, s.sfxVolume);
     this.audio.startMusic(this.mode === 'race' ? 'race' : 'menu');
+  }
+
+  _requestLandscapeFullscreen() {
+    const isMobile =
+      window.matchMedia?.('(pointer: coarse)')?.matches ||
+      Math.min(window.innerWidth, window.innerHeight) < 920;
+    if (!isMobile) return;
+    try {
+      if (!document.fullscreenElement) {
+        const req = document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen;
+        if (req) Promise.resolve(req.call(document.documentElement)).catch(() => {});
+      }
+      const lock = screen.orientation?.lock?.('landscape');
+      if (lock && typeof lock.catch === 'function') lock.catch(() => {});
+    } catch {
+      // Ignore fullscreen/orientation lock errors on restricted browsers
+    }
+  }
+
+  _toggleFullscreen() {
+    try {
+      if (!document.fullscreenElement) {
+        const req = document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen;
+        const p = req ? req.call(document.documentElement) : null;
+        Promise.resolve(p)
+          .then(() => {
+            try {
+              return screen.orientation?.lock?.('landscape')?.catch?.(() => {});
+            } catch {
+              return null;
+            }
+          })
+          .catch(() => {});
+      } else {
+        const exit = document.exitFullscreen || document.webkitExitFullscreen;
+        if (exit) Promise.resolve(exit.call(document)).catch(() => {});
+      }
+    } catch {
+      // Ignore fullscreen toggle errors on unsupported browsers
+    }
+  }
+
+  _updateEnvMap(skyHex, fogHex) {
+    if (!this.pmremGen) return;
+    if (this.envTarget) {
+      this.envTarget.dispose();
+      this.envTarget = null;
+    }
+    const envScene = new THREE.Scene();
+    envScene.background = new THREE.Color(skyHex);
+    const hemi = new THREE.HemisphereLight(skyHex, fogHex, 2.2);
+    const fill = new THREE.DirectionalLight(0xffffff, 1.35);
+    fill.position.set(1, 2, 1);
+    const skyDome = new THREE.Mesh(
+      new THREE.SphereGeometry(8, 16, 12),
+      new THREE.MeshBasicMaterial({ color: skyHex, side: THREE.BackSide })
+    );
+    const groundDisc = new THREE.Mesh(
+      new THREE.CircleGeometry(8, 16),
+      new THREE.MeshBasicMaterial({ color: fogHex, side: THREE.DoubleSide })
+    );
+    groundDisc.rotation.x = -Math.PI / 2;
+    groundDisc.position.y = -0.25;
+    envScene.add(hemi, fill, skyDome, groundDisc);
+    this.envTarget = this.pmremGen.fromScene(envScene, 0.04);
+    this.scene.environment = this.envTarget.texture;
+    if ('environmentIntensity' in this.scene) {
+      this.scene.environmentIntensity = 0.65;
+    }
+    skyDome.geometry.dispose();
+    skyDome.material.dispose();
+    groundDisc.geometry.dispose();
+    groundDisc.material.dispose();
   }
 
   _applySettings() {
@@ -170,7 +249,7 @@ class ExtremeDownhillApp {
     this.camera.aspect = w / Math.max(1, h);
     this.camera.updateProjectionMatrix();
 
-    const isPortrait = h > w && w < 720;
+    const isPortrait = h > w && w < 900;
     if (isPortrait && !this.rotateDismissed) {
       this.rotateOverlay.classList.remove('hidden');
     } else {
@@ -189,6 +268,10 @@ class ExtremeDownhillApp {
   enterMenu() {
     this.mode = 'menu';
     this.racePhase = 'idle';
+    if (this.countdownTimeout) {
+      clearTimeout(this.countdownTimeout);
+      this.countdownTimeout = null;
+    }
     this.rivals = null;
     this.audio.stopRaceLoops();
     this.audio.setMusicMode('menu');
@@ -198,6 +281,7 @@ class ExtremeDownhillApp {
     this._clearScene();
     this.scene.background = new THREE.Color(0x0f1b2b);
     this.scene.fog = new THREE.FogExp2(0x16263a, 0.011);
+    this._updateEnvMap(0x38bdf8, 0x16263a);
 
     const hemi = new THREE.HemisphereLight(0xbae6fd, 0x1e293b, 1.4);
     const sun = new THREE.DirectionalLight(0xfff1d6, 2.3);
@@ -278,6 +362,10 @@ class ExtremeDownhillApp {
   // ==================== RACE MODE ====================
   startRace(trackId) {
     this.mode = 'race';
+    if (this.countdownTimeout) {
+      clearTimeout(this.countdownTimeout);
+      this.countdownTimeout = null;
+    }
     this.menuLayer.classList.add('hidden');
     this.hudLayer.classList.remove('hidden');
     this.audio.setMusicMode('race');
@@ -292,6 +380,7 @@ class ExtremeDownhillApp {
 
     this.scene.background = new THREE.Color(theme.fogColor);
     this.scene.fog = new THREE.FogExp2(theme.fogColor, theme.fogDensity);
+    this._updateEnvMap(theme.skyTop || theme.ambientSky, theme.fogColor);
 
     const hemi = new THREE.HemisphereLight(theme.ambientSky, theme.ambientGround, 1.2);
     this.sunLight = new THREE.DirectionalLight(theme.sunColor, theme.sunIntensity);
@@ -336,6 +425,7 @@ class ExtremeDownhillApp {
     this.crashModalTimer = 0;
     this.shakeIntensity = 0;
     this.bumpCooldown = 0;
+    this.splashCooldown = 0;
     this.trackScene.setStartGateState(this.countdownTimer, 0);
 
     this._syncBikeTransform();
@@ -431,7 +521,9 @@ class ExtremeDownhillApp {
         this.racePhase = 'riding';
         this.hudUI.setCountdown('GO!');
         this.audio.playCountdown(true);
-        setTimeout(() => {
+        if (this.countdownTimeout) clearTimeout(this.countdownTimeout);
+        this.countdownTimeout = setTimeout(() => {
+          this.countdownTimeout = null;
           if (this.mode === 'race') this.hudUI.setCountdown('');
         }, 650);
       }
@@ -444,6 +536,7 @@ class ExtremeDownhillApp {
       this.raceTime += dt;
       this.trackScene.setStartGateState(0, Math.min(1, this.raceTime / 0.35));
       if (this.bumpCooldown > 0) this.bumpCooldown -= dt;
+      if (this.splashCooldown > 0) this.splashCooldown -= dt;
       const frameInput = this.hudUI.consumeFrameInputs();
 
       this.physics.step(dt, frameInput, {
@@ -477,8 +570,12 @@ class ExtremeDownhillApp {
           if (this.storage.data.settings.cameraShake) this.shakeIntensity = Math.max(this.shakeIntensity, 0.35);
           this.hudUI.showToast('HANTAMAN KERAS!', 0.9);
         },
-        onSplash: (x, y, z) => {
-          if (Math.random() < 0.45) this.particles.emitBurst(x, y, z, 'water', 4, 3.2);
+        onSplash: (s) => {
+          this.particles.emitWaterSplash(s.frontX, s.frontZ, s.rearX, s.rearZ, s.y, s.speed);
+          if (this.splashCooldown <= 0) {
+            this.splashCooldown = 0.22;
+            this.audio.playSplash();
+          }
         },
         onCheckpoint: (idx, total) => {
           this.audio.playCheckpoint();
@@ -505,6 +602,9 @@ class ExtremeDownhillApp {
               this.audio.playLand(0.45);
               if (this.storage.data.settings.cameraShake) this.shakeIntensity = Math.max(this.shakeIntensity, 0.16);
             }
+          },
+          onRivalSplash: (x, y, z) => {
+            this.particles.emitBurst(x, y, z, 'water', 6, 3.2);
           }
         });
         standings = this.rivals.getStandings(this.physics.s, this.raceTime, this.physics.finished);
@@ -604,6 +704,9 @@ class ExtremeDownhillApp {
   _handleFinish() {
     this.racePhase = 'finished';
     this.audio.playFinish();
+    if (this.particles) {
+      this.particles.emitConfetti(this.physics.x, this.physics.y, this.physics.z);
+    }
 
     const cfg = this.trackScene.cfg;
     const finalTime = this.raceTime;

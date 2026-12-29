@@ -303,7 +303,8 @@ function mulberry32(seed) {
 export function generateTrackData(trackId) {
   const cfg = getTrackById(trackId);
   const ds = 2.0;
-  const count = Math.floor(cfg.length / ds) + 1;
+  const finishRunout = 52;
+  const count = Math.floor((cfg.length + finishRunout) / ds) + 1;
   const seedMap = {
     desert_canyon: 1011,
     snow_mountain: 2022,
@@ -416,7 +417,7 @@ export function generateTrackData(trackId) {
 
   for (let i = 0; i < count; i++) {
     const s = i * ds;
-    const t = s / cfg.length;
+    const t = Math.min(1, s / cfg.length);
 
     const gateBlend =
       Math.min(1, Math.max(0, (s - 25) / 35)) *
@@ -466,7 +467,11 @@ export function generateTrackData(trackId) {
     else if (cfg.id === 'extreme_rocky' || cfg.id === 'volcano_ridge') slopeFactor *= 1.0 + 0.32 * Math.cos(t * Math.PI * 9);
     else slopeFactor *= 1.0 + 0.24 * Math.sin(t * Math.PI * 7);
 
-    if (s > cfg.length - 45) slopeFactor *= Math.max(0.15, (cfg.length - s) / 45);
+    if (s >= cfg.length - 10) {
+      slopeFactor = 0.03; // Flat Finish Stadium Plaza
+    } else if (s > cfg.length - 50) {
+      slopeFactor *= Math.max(0.12, (cfg.length - 10 - s) / 40);
+    }
     if (s < 28) slopeFactor *= 0.75 + 0.25 * (s / 28);
 
     if (i > 0) {
@@ -520,7 +525,11 @@ export function generateTrackData(trackId) {
       const blend = (s - 22) / 20;
       halfWidth = 5.4 + (halfWidth - 5.4) * blend;
     }
-    if (s > cfg.length - 55) halfWidth += 1.0;
+    // Wide 22m Finish Stadium Arena!
+    if (s >= cfg.length - 36) {
+      const fBlend = Math.min(1, (s - (cfg.length - 36)) / 26);
+      halfWidth = halfWidth + (11.0 - halfWidth) * fBlend;
+    }
     if (isRamp || isGap) halfWidth = Math.max(halfWidth, 3.0);
     if (isBridge) halfWidth = 2.05; // Narrow exciting bridge plank!
 
@@ -659,8 +668,7 @@ export function generateTrackData(trackId) {
       }
     } else if (cfg.id === 'redwood_park') {
       const roll = rand();
-      if (roll < 0.44) {
-        // Slalom gate pair — weave through between left/right flags for speed & score boost!
+      if (roll < 0.36) {
         slalomToggle *= -1;
         obstacles.push({
           type: 'slalom_gate',
@@ -670,7 +678,16 @@ export function generateTrackData(trackId) {
           height: 2.2,
           jumpable: true
         });
-      } else if (roll < 0.74) {
+      } else if (roll < 0.58) {
+        obstacles.push({
+          type: 'puddle',
+          s: curS,
+          u: (rand() - 0.5) * hw * 0.9,
+          radius: 1.6 + rand() * 0.55,
+          height: 0.05,
+          jumpable: true
+        });
+      } else if (roll < 0.80) {
         obstacles.push({
           type: 'mound',
           s: curS,
@@ -692,7 +709,7 @@ export function generateTrackData(trackId) {
       }
     } else if (cfg.id === 'dark_forest') {
       const roll = rand();
-      if (roll < 0.34) {
+      if (roll < 0.32) {
         obstacles.push({
           type: 'log',
           s: curS,
@@ -702,16 +719,16 @@ export function generateTrackData(trackId) {
           height: 0.44,
           jumpable: true
         });
-      } else if (roll < 0.62) {
+      } else if (roll < 0.68) {
         obstacles.push({
           type: 'puddle',
           s: curS,
           u: (rand() - 0.5) * hw * 1.1,
-          radius: 1.35 + rand() * 0.55,
+          radius: 1.55 + rand() * 0.6,
           height: 0.05,
           jumpable: true
         });
-      } else if (roll < 0.85) {
+      } else if (roll < 0.86) {
         obstacles.push({
           type: 'root',
           s: curS,
@@ -733,7 +750,8 @@ export function generateTrackData(trackId) {
         });
       }
     } else if (cfg.id === 'extreme_rocky') {
-      if (rand() < 0.6) {
+      const roll = rand();
+      if (roll < 0.52) {
         const side = rand() > 0.5 ? 1 : -1;
         obstacles.push({
           type: 'rock',
@@ -742,6 +760,15 @@ export function generateTrackData(trackId) {
           radius: 0.72 + rand() * 0.42,
           height: 1.05,
           jumpable: false
+        });
+      } else if (roll < 0.74) {
+        obstacles.push({
+          type: 'puddle',
+          s: curS,
+          u: (rand() - 0.5) * hw * 0.85,
+          radius: 1.45 + rand() * 0.45,
+          height: 0.05,
+          jumpable: true
         });
       } else {
         obstacles.push({
@@ -756,7 +783,7 @@ export function generateTrackData(trackId) {
       }
     } else if (cfg.id === 'desert_canyon') {
       const roll = rand();
-      if (roll < 0.44) {
+      if (roll < 0.40) {
         const side = rand() > 0.5 ? 1 : -1;
         obstacles.push({
           type: 'rock',
@@ -766,7 +793,7 @@ export function generateTrackData(trackId) {
           height: 1.15,
           jumpable: false
         });
-      } else if (roll < 0.68) {
+      } else if (roll < 0.62) {
         const side = rand() > 0.5 ? 1 : -1;
         obstacles.push({
           type: 'cactus',
@@ -775,6 +802,15 @@ export function generateTrackData(trackId) {
           radius: 0.52,
           height: 1.8,
           jumpable: false
+        });
+      } else if (roll < 0.80) {
+        obstacles.push({
+          type: 'puddle',
+          s: curS,
+          u: (rand() - 0.5) * hw * 0.8,
+          radius: 1.55 + rand() * 0.5,
+          height: 0.05,
+          jumpable: true
         });
       } else {
         obstacles.push({
@@ -788,7 +824,7 @@ export function generateTrackData(trackId) {
       }
     } else if (cfg.id === 'snow_mountain') {
       const roll = rand();
-      if (roll < 0.46) {
+      if (roll < 0.40) {
         const side = rand() > 0.5 ? 1 : -1;
         obstacles.push({
           type: 'rock',
@@ -798,7 +834,7 @@ export function generateTrackData(trackId) {
           height: 0.95,
           jumpable: false
         });
-      } else if (roll < 0.72) {
+      } else if (roll < 0.62) {
         const side = rand() > 0.5 ? 1 : -1;
         obstacles.push({
           type: 'snowbank',
@@ -806,6 +842,15 @@ export function generateTrackData(trackId) {
           u: side * hw * (0.2 + rand() * 0.55),
           radius: 1.25,
           height: 0.45,
+          jumpable: true
+        });
+      } else if (roll < 0.82) {
+        obstacles.push({
+          type: 'puddle',
+          s: curS,
+          u: (rand() - 0.5) * hw * 0.9,
+          radius: 1.6 + rand() * 0.5,
+          height: 0.05,
           jumpable: true
         });
       } else {
@@ -819,7 +864,9 @@ export function generateTrackData(trackId) {
         });
       }
     } else {
-      if (rand() < 0.42) {
+      // Green Mountain: puddles + mounds + occasional rocks
+      const roll = rand();
+      if (roll < 0.32) {
         const side = rand() > 0.5 ? 1 : -1;
         obstacles.push({
           type: 'rock',
@@ -828,6 +875,15 @@ export function generateTrackData(trackId) {
           radius: 0.65 + rand() * 0.3,
           height: 0.85,
           jumpable: false
+        });
+      } else if (roll < 0.66) {
+        obstacles.push({
+          type: 'puddle',
+          s: curS,
+          u: (rand() - 0.5) * hw * 0.85,
+          radius: 1.65 + rand() * 0.55,
+          height: 0.05,
+          jumpable: true
         });
       } else {
         obstacles.push({

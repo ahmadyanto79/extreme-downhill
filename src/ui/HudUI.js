@@ -5,6 +5,7 @@ export class HudUI {
     this.container = container;
     this.cb = callbacks;
 
+    this.autoGas = false;
     this.input = {
       left: false,
       right: false,
@@ -63,6 +64,7 @@ export class HudUI {
               <div id="hud-score" class="hud-score-val">0</div>
               <div class="hud-sub-line">SKOR</div>
             </div>
+            <button id="btn-hud-fs" class="hud-icon-btn" title="Layar Penuh">⛶</button>
             <button id="btn-hud-restart" class="hud-icon-btn" title="Restart (R)">↻</button>
             <button id="btn-hud-pause" class="hud-icon-btn" title="Jeda (Esc/P)">❚❚</button>
           </div>
@@ -95,6 +97,9 @@ export class HudUI {
 
           <div class="touch-cluster" style="align-items:flex-end;">
             <div class="touch-row">
+              <button id="btn-auto-gas" class="touch-btn small-pill ${this.autoGas ? 'auto-on' : ''}" title="Gas Otomatis">
+                ${this.autoGas ? 'AUTO GAS: ON' : 'AUTO GAS'}
+              </button>
               <button class="touch-btn jump" data-action="jump" aria-label="Lompat">JUMP</button>
               <button class="touch-btn trick" data-action="trick" aria-label="Trik">TRICK</button>
             </div>
@@ -133,6 +138,17 @@ export class HudUI {
     });
     this.container.querySelector('#btn-hud-restart')?.addEventListener('click', () => {
       this.cb.onRestart && this.cb.onRestart();
+    });
+    this.container.querySelector('#btn-hud-fs')?.addEventListener('click', () => {
+      this.cb.onToggleFullscreen && this.cb.onToggleFullscreen();
+    });
+
+    const autoBtn = this.container.querySelector('#btn-auto-gas');
+    autoBtn?.addEventListener('click', () => {
+      this.autoGas = !this.autoGas;
+      autoBtn.classList.toggle('auto-on', this.autoGas);
+      autoBtn.textContent = this.autoGas ? 'AUTO GAS: ON' : 'AUTO GAS';
+      this._syncInputState();
     });
 
     const buttons = this.container.querySelectorAll('.touch-btn[data-action]');
@@ -188,6 +204,15 @@ export class HudUI {
       this._syncInputState();
     });
 
+    window.addEventListener('pointerup', (e) => {
+      const entry = this._touchPointers.get(e.pointerId);
+      if (entry) {
+        entry.btn.classList.remove('active');
+        this._touchPointers.delete(e.pointerId);
+        this._syncInputState();
+      }
+    });
+
     window.addEventListener('blur', () => {
       this.clearInputs();
     });
@@ -199,7 +224,7 @@ export class HudUI {
     this.container.querySelectorAll('.touch-btn.active').forEach((b) => b.classList.remove('active'));
     this.input.left = false;
     this.input.right = false;
-    this.input.accelerate = false;
+    this.input.accelerate = this.autoGas;
     this.input.brake = false;
     this.input.jump = false;
     this.input.wheelie = false;
@@ -218,8 +243,10 @@ export class HudUI {
 
     const left = this._keys.has('KeyA') || this._keys.has('ArrowLeft') || touchHas('left');
     const right = this._keys.has('KeyD') || this._keys.has('ArrowRight') || touchHas('right');
-    const accel = this._keys.has('KeyW') || this._keys.has('ArrowUp') || touchHas('accelerate');
     const brake = this._keys.has('KeyS') || this._keys.has('ArrowDown') || touchHas('brake');
+    const accel =
+      (this._keys.has('KeyW') || this._keys.has('ArrowUp') || touchHas('accelerate') || this.autoGas) &&
+      !brake;
     const jump = this._keys.has('Space') || touchHas('jump');
     const wheelie =
       this._keys.has('ShiftLeft') ||
